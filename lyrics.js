@@ -152,21 +152,39 @@ function updateSync() {
 
 async function getLyrics(song, token) {
     const duration = Math.round(audio.duration || 0);
+
+    const headers = {
+        "X-User-Agent": "AuroraMusic/1.0 (https://angelo5567.github.io/AURORA-MUSIC/)"
+    };
+
+    async function search(params) {
+        const response = await fetch(
+            "https://lrclib.net/api/search?" + params.toString(),
+            {headers}
+        );
+
+        if (!response.ok) throw new Error("Ricerca non disponibile (" + response.status + ")");
+        return await response.json();
+    }
+
     const params = new URLSearchParams({
         track_name: song.title,
         artist_name: song.artist
     });
 
-    if (duration > 0) params.set("duration", String(duration));
+    let results = await search(params);
 
-    const response = await fetch(
-        "https://lrclib.net/api/search?" + params.toString(),
-        {headers: {"User-Agent": "AuroraMusicLyrics/1.0"}}
-    );
+    if (token !== requestToken) return;
 
-    if (!response.ok) throw new Error("Ricerca non disponibile");
+    if (!Array.isArray(results)) results = [];
 
-    const results = await response.json();
+    if (!results.length) {
+        const fallback = new URLSearchParams({
+            q: song.title + " " + song.artist
+        });
+        results = await search(fallback);
+    }
+
     if (token !== requestToken) return;
 
     if (!Array.isArray(results) || !results.length) {
@@ -174,6 +192,7 @@ async function getLyrics(song, token) {
     }
 
     const normalized = s => (s || "").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+
     const exact = results.filter(r =>
         normalized(r.trackName) === normalized(song.title) &&
         normalized(r.artistName) === normalized(song.artist)
@@ -181,14 +200,14 @@ async function getLyrics(song, token) {
 
     const candidates = exact.length ? exact : results;
 
-    candidates.sort((a,b) =>
-        (b.syncedLyrics ? 2 : 0) + (b.plainLyrics ? 1 : 0) -
-        ((a.syncedLyrics ? 2 : 0) + (a.plainLyrics ? 1 : 0))
-    );
+    candidates.sort((a,b) => {
+        const scoreA = (a.syncedLyrics ? 2 : 0) + (a.plainLyrics ? 1 : 0);
+        const scoreB = (b.syncedLyrics ? 2 : 0) + (b.plainLyrics ? 1 : 0);
+        return scoreB - scoreA;
+    });
 
     return candidates[0];
 }
-
 async function loadSong() {
     const song = currentSong();
     if (!song.title || !song.artist) return;
@@ -253,3 +272,4 @@ observer.observe(artistEl, {childList:true,subtree:true,characterData:true});
 
 loadSong();
 })();
+
