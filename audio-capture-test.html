@@ -1,0 +1,122 @@
+﻿<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aurora — Audio Capture Test</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#101018;color:#f4f3fa;font-family:Arial,sans-serif}
+header{padding:22px 26px;border-bottom:1px solid #292838}
+h1{font-size:22px;margin:0;color:#d9ff55}
+main{padding:24px;max-width:950px;margin:auto}
+.panel{background:#191925;border:1px solid #343347;border-radius:16px;padding:22px;margin-bottom:18px}
+p{color:#aaa9ba;line-height:1.5}
+button{background:#d9ff55;color:#171717;border:0;border-radius:10px;padding:13px 20px;font-weight:bold;cursor:pointer}
+#status{font-weight:bold;margin:16px 0;color:#ffbd75}
+.meter{height:18px;background:#303040;border-radius:20px;overflow:hidden;margin:16px 0}
+#bar{height:100%;width:0;background:linear-gradient(90deg,#d9ff55,#ff6d8d);transition:width .08s}
+#details{font-family:monospace;font-size:13px;color:#b9b8ca;white-space:pre-wrap}
+iframe{width:100%;height:650px;border:1px solid #343347;border-radius:14px;background:#191925}
+.small{font-size:12px;color:#858497}
+</style>
+</head>
+<body>
+<header><h1>AURORA — AUDIO CAPTURE TEST</h1></header>
+<main>
+<section class="panel">
+<h2>Verifica cattura audio</h2>
+<p>Accedi ad Aurora nel riquadro sottostante, avvia una canzone e poi premi il pulsante. Il test controllerà se il browser riesce a leggere il segnale audio.</p>
+<button id="start">ATTIVA TEST AUDIO</button>
+<div id="status">In attesa della riproduzione.</div>
+<div class="meter"><div id="bar"></div></div>
+<div id="details">Audio: non verificato</div>
+<p class="small">Questo test non trascrive né invia la musica a servizi esterni.</p>
+</section>
+<iframe id="aurora" src="./index.html" allow="autoplay"></iframe>
+</main>
+<script>
+(() => {
+ const frame = document.getElementById("aurora");
+ const button = document.getElementById("start");
+ const status = document.getElementById("status");
+ const details = document.getElementById("details");
+ const bar = document.getElementById("bar");
+
+ let context = null;
+ let analyser = null;
+ let source = null;
+ let data = null;
+ let running = false;
+
+ button.addEventListener("click", async () => {
+   try {
+     const doc = frame.contentDocument;
+     const audio = doc && doc.querySelector("audio");
+
+     if (!audio) {
+       status.textContent = "ERRORE: player non trovato. Controlla di aver aperto Aurora nel riquadro.";
+       return;
+     }
+
+     if (audio.paused) {
+       status.textContent = "Prima avvia una canzone in Aurora, poi premi di nuovo.";
+       return;
+     }
+
+     if (!context) {
+       context = new (window.AudioContext || window.webkitAudioContext)();
+       analyser = context.createAnalyser();
+       analyser.fftSize = 2048;
+       data = new Float32Array(analyser.fftSize);
+
+       source = context.createMediaElementSource(audio);
+       source.connect(analyser);
+       analyser.connect(context.destination);
+     }
+
+     await context.resume();
+     running = true;
+     status.textContent = "Analisi audio in corso...";
+     button.textContent = "TEST ATTIVO";
+     button.disabled = true;
+
+     const inspect = () => {
+       if (!running) return;
+
+       analyser.getFloatTimeDomainData(data);
+       let sum = 0;
+       for (let i = 0; i < data.length; i++) sum += data[i] * data[i];
+
+       const rms = Math.sqrt(sum / data.length);
+       const percent = Math.min(100, rms * 500);
+       bar.style.width = percent + "%";
+
+       if (rms > 0.0005) {
+         status.textContent = "SEGNALE AUDIO RILEVATO";
+         status.style.color = "#d9ff55";
+       } else {
+         status.textContent = "NESSUN SEGNALE LEGGIBILE — possibile blocco CORS o audio fermo";
+         status.style.color = "#ff8c8c";
+       }
+
+       details.textContent =
+         "Audio: " + (audio.paused ? "in pausa" : "in riproduzione") +
+         "\nBrano: " + (audio.currentSrc ? "caricato" : "non caricato") +
+         "\nVolume: " + audio.volume +
+         "\nLivello RMS: " + rms.toFixed(6) +
+         "\nStato AudioContext: " + context.state;
+
+       requestAnimationFrame(inspect);
+     };
+
+     inspect();
+   } catch (error) {
+     status.textContent = "ERRORE: " + error.message;
+     details.textContent = error.stack || "";
+   }
+ });
+})();
+</script>
+</body>
+</html>
